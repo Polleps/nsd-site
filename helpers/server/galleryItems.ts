@@ -18,6 +18,26 @@ const buildCollectionSubject = (): string => {
   return subject.toString();
 };
 
+const FILE_SUBJECT_PREFIX = 'https://atomicdata.dev/files/';
+const DOWNLOAD_URL_PREFIX = 'https://atomicdata.dev/download/files/';
+
+// Members are file subjects (https://atomicdata.dev/files/<name>); older servers returned nested objects.
+const memberToDownloadURL = (member: unknown): string | undefined => {
+  if (typeof member === 'string') {
+    return member.startsWith(FILE_SUBJECT_PREFIX)
+      ? member.replace(FILE_SUBJECT_PREFIX, DOWNLOAD_URL_PREFIX)
+      : undefined;
+  }
+
+  if (member && typeof member === 'object') {
+    const downloadURL = (member as Record<string, unknown>)[ 'https://atomicdata.dev/properties/downloadURL' ];
+
+    return typeof downloadURL === 'string' ? downloadURL : undefined;
+  }
+
+  return undefined;
+};
+
 const getAllImages = async (): Promise<string[]> => {
   try {
     const collection = await fetch(buildCollectionSubject(), {
@@ -26,9 +46,11 @@ const getAllImages = async (): Promise<string[]> => {
       },
     }).then(res => res.json());
 
-    const images: Array<string | undefined> = collection.members?.map((member: Record<string, string>) => member[ 'https://atomicdata.dev/properties/downloadURL' ]);
+    const members: unknown[] = Array.isArray(collection.members) ? collection.members : [];
 
-    return images.filter(i => i !== undefined) as string[];
+    return members
+      .map(memberToDownloadURL)
+      .filter((i): i is string => i !== undefined);
   } catch (e) {
     // eslint-disable-next-line no-console
     console.error(e);
@@ -38,7 +60,7 @@ const getAllImages = async (): Promise<string[]> => {
 };
 
 const atomicToProxyURL = (atomicURL: string): string => {
-  const filename = atomicURL.replace('https://atomicdata.dev/download/files/', '');
+  const filename = atomicURL.replace(DOWNLOAD_URL_PREFIX, '');
 
   return `api/images/${filename}`;
 };
@@ -47,7 +69,9 @@ export const getGalleryItems = async (amount: number): Promise<string[]> => {
   const allImages = await getAllImages();
   const images: string[] = [];
 
-  for (let i = 0; i < amount; i++) {
+  const count = Math.min(amount, allImages.length);
+
+  for (let i = 0; i < count; i++) {
     const randomIndex = Math.floor(Math.random() * allImages.length);
     const [ randomImage ] = allImages.splice(randomIndex, 1);
 
